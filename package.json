@@ -1,0 +1,15 @@
+{
+  "name": "gestion-stock-boutique",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Application de gestion de stock (entrées et sorties) pour boutique",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "node server/src/index.js",
+    "test": "node --test server/tests/*.test.js"
+  }
+}

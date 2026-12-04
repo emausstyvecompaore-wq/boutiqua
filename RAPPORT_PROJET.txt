@@ -1,0 +1,202 @@
+================================================================================
+RAPPORT DE CONCEPTION ET DE REALISATION
+Application Web de Gestion de Stock (Entrées & Sorties) pour Boutique
+================================================================================
+
+Date : 01/12/2026
+Emplacement du projet :
+C:\Users\COMPAORE GUNE\.gemini\antigravity\scratch\gestion-stock-boutique
+
+--------------------------------------------------------------------------------
+1. PRESENTATION GENERALE DU PROJET
+--------------------------------------------------------------------------------
+L'application permet à une boutique de gérer de manière centralisée et sécurisée
+ses stocks, ses entrées (approvisionnements, retours clients, ajustements) et ses
+sorties (ventes, pertes/casses, retours fournisseurs), avec suivi financier en
+Franc CFA (FCFA / XOF).
+
+Cahier des charges retenu :
+- Modèle : Boutique unique avec accès administrateur sécurisé.
+- Devise principale : Franc CFA (FCFA / XOF).
+- Fonctionnalités intégrées :
+  1. Tableau de bord analytique avec KPIs et graphiques Entrées vs Sorties.
+  2. Alertes automatiques de stock faible et de rupture de stock.
+  3. Gestion complète des fournisseurs et des clients.
+  4. Bons d'entrée et de sortie imprimables (PDF) et exports CSV (Excel).
+  5. Support des codes-barres (génération Code 128 + recherche/scan rapide SKU).
+
+--------------------------------------------------------------------------------
+2. ARCHITECTURE TECHNIQUE
+--------------------------------------------------------------------------------
+L'application suit une architecture Client / Serveur REST avec base SQLite
+embarquée :
+
+- Frontend (client/) :
+  * React 18.3.1 + Vite 6 + Tailwind CSS 3.4
+  * Lucide React (icônes), Recharts (graphiques), JsBarcode (codes-barres CODE128)
+  * Note Windows : remplacement de Rollup natif par @rollup/wasm-node via
+    "overrides" dans client/package.json afin d'éviter le blocage des binaires
+    .node par la stratégie de contrôle d'application Windows.
+
+- Backend (server/) :
+  * Node.js (v24.22.1) + Express 4.21 + CORS
+  * Base de données : SQLite natif (module intégré "node:sqlite", DatabaseSync)
+    stockée dans server/data/stock.db (mode WAL et clés étrangères activées).
+  * Sécurité : mots de passe hachés via crypto.scryptSync (vérification par
+    crypto.timingSafeEqual) et authentification par jeton signé HMAC-SHA256.
+
+--------------------------------------------------------------------------------
+3. MODELE DE DONNEES (BASE SQLITE)
+--------------------------------------------------------------------------------
+La base server/src/db.js définit 7 tables relationnelles :
+
+1. admin_settings
+   Identifiants administrateur (username, password_hash, token_secret) et
+   coordonnées de la boutique (shop_name, shop_phone, shop_address, shop_email,
+   currency, default_min_stock).
+
+2. categories
+   Catégories de produits (id, name, color, description).
+
+3. products
+   Catalogue des articles (id, sku, barcode, name, category_id, unit,
+   purchase_price, sale_price, stock_qty, min_stock_alert, notes, timestamps).
+
+4. suppliers
+   Annuaire des fournisseurs (id, name, phone, email, address, notes).
+
+5. customers
+   Annuaire des clients (id, name, phone, email, address, notes).
+
+6. stock_movements
+   En-tête des bons d'entrée/sortie (id, reference, type IN/OUT, reason,
+   supplier_id, customer_id, total_amount, note, created_at).
+
+7. stock_movement_items
+   Lignes détaillées d'un bon (id, movement_id, product_id, quantity,
+   unit_price, subtotal). Le prix unitaire est figé au moment de l'opération.
+
+Règles d'intégrité métier (server/src/utils/movementTx.js) :
+- Chaque mouvement est exécuté dans une transaction SQLite (BEGIN IMMEDIATE /
+  COMMIT / ROLLBACK).
+- Lors d'une sortie (OUT), le stock disponible est vérifié ; toute sortie
+  supérieure au stock actuel est bloquée avant modification.
+- Un produit présent dans l'historique des mouvements ne peut pas être supprimé
+  (contrainte FOREIGN KEY ON DELETE RESTRICT -> code HTTP 409).
+
+--------------------------------------------------------------------------------
+4. ARBORESCENCE DES FICHIERS REALISES
+--------------------------------------------------------------------------------
+gestion-stock-boutique/
+├── package.json                       Scripts globaux (dev, build, start, test)
+├── README.md                          Guide rapide d'installation et démarrage
+├── RAPPORT_PROJET.txt                 Présent rapport documentaire
+├── scripts/
+│   └── dev.mjs                        Lanceur simultané serveur + client
+├── server/
+│   ├── package.json
+│   ├── src/
+│   │   ├── index.js                   Point d'entrée serveur (port 3001)
+│   │   ├── app.js                     Configuration Express + routage + dist
+│   │   ├── db.js                      Schéma SQLite, hachage et données démo
+│   │   ├── middleware/auth.js         Génération et validation des jetons
+│   │   ├── utils/movementTx.js        Logique transactionnelle des bons
+│   │   └── routes/
+│   │       ├── auth.js                Connexion, profil et mot de passe
+│   │       ├── dashboard.js           KPIs, séries temporelles, alertes, top
+│   │       ├── products.js            CRUD produits/catégories & lookup code
+│   │       ├── movements.js           Création, filtrage et détail des bons
+│   │       ├── partners.js            CRUD fournisseurs et clients
+│   │       └── settings.js            Paramètres boutique et réinitialisation
+│   └── tests/
+│       └── api.test.js                Suite de tests automatisés de l'API
+└── client/
+    ├── package.json
+    ├── vite.config.js                 Proxy /api vers http://localhost:3001
+    ├── tailwind.config.js
+    ├── postcss.config.js
+    ├── index.html
+    └── src/
+        ├── main.jsx
+        ├── index.css                  Styles Tailwind + règles @media print
+        ├── App.jsx                    Mise en page, sidebar, navigation, auth
+        ├── api/client.js              Appels HTTP JSON + gestion jeton local
+        ├── utils/format.js            Formatage FCFA, dates et export CSV BOM
+        ├── components/
+        │   ├── BarcodeBadge.jsx       Rendu SVG code-barres CODE128
+        │   └── PrintableVoucher.jsx   Aperçu et impression PDF des bons
+        └── pages/
+            ├── LoginPage.jsx          Connexion administrateur
+            ├── DashboardPage.jsx      Tableau de bord, graphiques et alertes
+            ├── ProductsPage.jsx       Catalogue, catégories, étiquettes, CSV
+            ├── MovementFormPage.jsx   Saisie des bons d'entrée et de sortie
+            ├── HistoryPage.jsx        Historique filtrable, PDF et export CSV
+            ├── PartnersPage.jsx       Gestion fournisseurs et clients
+            └── SettingsPage.jsx       Infos boutique, mot de passe, reset
+
+--------------------------------------------------------------------------------
+5. ENDPOINTS API IMPLEMENTES
+--------------------------------------------------------------------------------
+Public :
+- GET  /api/health                  Vérification de santé du serveur
+- POST /api/auth/login              Authentification et obtention du jeton
+
+Protégés (Authorization: Bearer <token>) :
+- GET  /api/auth/me                 Profil administrateur et infos boutique
+- PUT  /api/auth/password           Mise à jour identifiant et mot de passe
+- GET  /api/dashboard?days=...      Statistiques (7, 30, 90 ou 365 jours)
+- GET/POST/PUT/DELETE /api/categories
+- GET/POST/PUT/DELETE /api/products
+- GET  /api/products/lookup/:code   Recherche exacte par code-barres ou SKU
+- GET  /api/movements               Liste filtrable des mouvements
+- GET  /api/movements/:id           Détail complet d'un bon pour impression PDF
+- POST /api/movements               Enregistrement transactionnel d'un bon
+- GET/POST/PUT/DELETE /api/suppliers
+- GET/POST/PUT/DELETE /api/customers
+- GET/PUT /api/settings             Lecture/mise à jour paramètres boutique
+- POST /api/settings/clear-data     Suppression des données métier (remise à 0)
+
+--------------------------------------------------------------------------------
+6. TESTS ET VERIFICATIONS EFFECTUEES
+--------------------------------------------------------------------------------
+1. Tests automatisés backend (commande : node --test server/tests/*.test.js)
+   Environnement : base SQLite en mémoire (:memory:) et dispatch HTTP interne.
+   Résultat : 4 tests exécutés, 4 réussis, 0 échec :
+   - Refus des routes protégées sans jeton et connexion admin valide/invalide.
+   - Création d'un produit avec stock initial, génération SKU/code-barres et
+     recherche par code-barres.
+   - Entrées et sorties transactionnelles, blocage d'une sortie dépassant le
+     stock disponible, calcul des alertes/KPIs et protection contre la
+     suppression d'un produit mouvementé (HTTP 409).
+   - Lecture/mise à jour des paramètres boutique et service du frontend compilé.
+
+2. Build production frontend (commande : npm.cmd --prefix client run build)
+   Résultat : réussi (génération de client/dist/index.html et des bundles
+   CSS/JS optimisés).
+
+--------------------------------------------------------------------------------
+7. GUIDE D'UTILISATION ET DEMARRAGE
+--------------------------------------------------------------------------------
+Identifiants initiaux :
+- Identifiant  : admin
+- Mot de passe : admin123
+(Il est recommandé de modifier ce mot de passe dès la première connexion dans
+le menu "Paramètres".)
+
+Commandes depuis le dossier du projet :
+- Mode développement (rechargement à chaud) :
+  npm.cmd run dev
+  -> Interface web : http://localhost:5173
+  -> API backend   : http://localhost:3001
+
+- Mode production (serveur unique) :
+  npm.cmd run build
+  npm.cmd start
+  -> Application accessible sur : http://localhost:3001
+
+- Exécution des tests :
+  npm.cmd test
+
+================================================================================
+FIN DU RAPPORT
+================================================================================
